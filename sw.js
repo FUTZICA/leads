@@ -2,7 +2,7 @@
    Guarda os arquivos do próprio app para abrir rápido e funcionar como app instalado.
    Sempre tenta a versão mais nova primeiro (assim todo mundo recebe as atualizações);
    sem internet, usa a cópia guardada. Mapa e buscas vão direto para a internet. */
-const CACHE = 'leads-v3';
+const CACHE = 'leads-v4';
 const ASSETS = [
   './', './index.html', './app.js', './manifest.webmanifest',
   './leaflet.js', './leaflet.css', './maplibre-gl.js', './maplibre-gl.css', './leaflet-maplibre-gl.js',
@@ -27,7 +27,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   e.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' }) // sempre confere se há versão nova (rápido quando nada mudou)
       .then((res) => {
         if (res.ok && res.type === 'basic') {
           const copy = res.clone();
