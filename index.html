@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leads</title>
+<meta name="description" content="Ache empresas sem site na sua região, com telefone, WhatsApp e mensagem pronta.">
+<meta name="theme-color" content="#13233F">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Leads">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Leads · Oasis IA">
+<meta property="og:title" content="Leads — radar de clientes">
+<meta property="og:description" content="Ache empresas sem site na sua região, com telefone, WhatsApp e mensagem pronta.">
+<meta property="og:url" content="https://futzica.github.io/leads/">
+<meta property="og:image" content="https://futzica.github.io/leads/icons/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="pt_BR">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2313233F'/%3E%3Cg fill='none' stroke='%23E9DCC3' stroke-width='3.5' stroke-linecap='round'%3E%3Ccircle cx='32' cy='33' r='21' opacity='.6'/%3E%3Ccircle cx='32' cy='33' r='13' opacity='.85'/%3E%3Ccircle cx='32' cy='33' r='5'/%3E%3Cpath d='M32 33l15-15'/%3E%3C/g%3E%3Ccircle cx='42' cy='23' r='5' fill='%23E0763A'/%3E%3C/svg%3E">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access"]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="leaflet.css">
+<style>
+/* VOICE: ferramenta de trabalho do dia a dia, direta e calma
+   IDEA: um radar de campo: o mapa é a mesa de trabalho e cada pino laranja é uma porta para bater
+   PICTURE: o mapa com a área de busca ocupa a maior parte da tela; a lista de leads fica ao lado
+   COLOUR and TYPE: azul-marinho e areia da Oasis IA, terracota só para os leads; Space Grotesk + Inter
+   LAYOUT: barra lateral de busca, números no topo, mapa + lista; em tela estreita tudo empilha */
+:root{color-scheme:light;--navy:#13233F;--navy2:#1B2D4D;--navy3:#24395E;--sand:#E9DCC3;--ground:#F5F1E8;--line:#E6DDCB;--line2:#EFE7D8;--ink:#13233F;--muted:#5E6B80;--accent:#C2541B;--accent-bg:#FBE9DD;--accent-ink:#9A3F10;--blue-bg:#E3ECF8;--blue-ink:#1D4E89;--soft:#F7F3EA}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none !important}
+body{margin:0;background:var(--ground);color:var(--ink);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #5B8DEF;outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.app{display:grid;grid-template-columns:300px minmax(0,1fr);min-height:100vh}
+.side{background:var(--navy);color:var(--sand);padding:22px 18px;display:flex;flex-direction:column;gap:18px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:42px;height:42px;border-radius:12px;background:var(--sand);color:var(--navy);display:grid;place-items:center}
+.bname{font:700 22px/1.1 "Space Grotesk",Inter,sans-serif;color:#fff}
+.bsub{font-size:13px;color:#A9B4C7}
+.field{display:flex;flex-direction:column;gap:8px;margin:0;padding:0;border:0;position:relative}
+.field>label,.field>legend{font-size:13px;font-weight:600;padding:0;margin-bottom:8px}
+.inputrow{display:flex;align-items:center;gap:8px;height:46px;padding:0 6px 0 12px;border-radius:10px;background:var(--navy2);border:1px solid #34507A;color:#A9B4C7}
+.inputrow input{flex:1;height:100%;background:transparent;border:0;outline:none;color:#fff;font-size:16px}
+.inputrow input::placeholder{color:#8F9DB5}
+.go{height:36px;padding:0 14px;border:0;border-radius:8px;background:var(--sand);color:var(--navy);font-weight:700}
+.sug{list-style:none;margin:0;padding:6px;position:absolute;top:100%;left:0;right:0;z-index:1200;background:#fff;color:var(--ink);border-radius:12px;box-shadow:0 12px 30px rgba(0,0,0,.28);max-height:320px;overflow:auto}
+.sug button{width:100%;text-align:left;background:none;border:0;padding:9px 10px;border-radius:8px;display:block;font-weight:600}
+.sug button:hover,.sug button:focus-visible{background:var(--soft)}
+.sug small{display:block;color:var(--muted);font-size:13px;font-weight:400}
+.pills,.chips{display:flex;flex-wrap:wrap;gap:6px}
+.pill,.chip{min-height:44px;padding:0 12px;border-radius:999px;border:1px solid #3B547D;background:transparent;color:var(--sand);font-size:13px;font-weight:600}
+.chip{border-radius:10px;font-weight:500;padding:0 11px}
+.pill[aria-pressed="true"],.chip[aria-pressed="true"]{background:var(--sand);border-color:var(--sand);color:var(--navy)}
+.switch{display:flex;align-items:flex-start;gap:10px;font-size:13px;line-height:1.4;cursor:pointer;padding:4px 0}
+.switch input{appearance:none;flex:none;width:40px;height:24px;border-radius:999px;background:#3B547D;position:relative;margin:0;cursor:pointer}
+.switch input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s}
+.switch input:checked{background:var(--accent)}
+.switch input:checked::after{left:19px}
+.cta{min-height:52px;border:0;border-radius:12px;background:var(--sand);color:var(--navy);font-weight:700;font-size:15px;display:flex;align-items:center;justify-content:center;gap:8px}
+.cta[disabled]{opacity:.65;cursor:progress}
+.status{margin:0;font-size:13px;color:#C9D2E0;min-height:1.5em}
+.status.err{color:#FFD9C7}
+.credit{margin:auto 0 0;font-size:13px;color:#8F9DB5}
+.main{padding:20px 24px;display:flex;flex-direction:column;gap:16px}
+.banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:14px;background:var(--navy);color:#fff}
+.banner p{margin:0;max-width:72ch}
+.top{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+h1{margin:0;font:700 28px/1.1 "Space Grotesk",Inter,sans-serif;text-wrap:balance}
+.sub{margin:4px 0 0;color:var(--muted);font-size:14px}
+.actions{display:flex;flex-wrap:wrap;gap:10px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;font-weight:600;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;border:0}
+.btn.dark{background:var(--navy);color:#fff}
+.btn.ghost{background:#fff;color:var(--navy);border:1px solid #D9CFBC}
+.btn.sand{background:#F1E6CF;color:var(--navy)}
+.btn.light{background:var(--sand);color:var(--navy)}
+.btn.icon{width:44px;padding:0}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 16px}
+.stat span{display:block;font-size:13px;color:var(--muted);font-weight:500}
+.stat b{font:700 26px/1.25 "Space Grotesk",Inter,sans-serif}
+.stat b.hot{color:var(--accent)}
+.work{display:grid;grid-template-columns:minmax(0,1fr) 390px;gap:16px;height:calc(100vh - 210px);min-height:540px}
+.mapbox{position:relative;height:100%;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:#EFE8DA}
+#map{position:absolute;inset:0}
+.leaflet-container{font:inherit;background:#EFE8DA}
+.leaflet-tooltip{font-size:13px;font-weight:600}
+.cross{position:absolute;left:50%;top:50%;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;border:3px solid var(--navy);background:#fff;box-shadow:0 0 0 6px rgba(19,35,63,.15);z-index:500;pointer-events:none}
+.maptip{position:absolute;left:12px;top:12px;z-index:500;display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;background:#fff;font-size:13px;font-weight:500;box-shadow:0 1px 4px rgba(19,35,63,.22);pointer-events:none;max-width:calc(100% - 70px)}
+.legend{position:absolute;left:12px;bottom:28px;z-index:500;display:flex;flex-wrap:wrap;gap:12px;padding:8px 12px;border-radius:10px;background:#fff;font-size:13px;box-shadow:0 1px 4px rgba(19,35,63,.22);max-width:calc(100% - 24px)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:6px}
+.nomap{position:absolute;left:50%;bottom:76px;transform:translateX(-50%);z-index:450;pointer-events:none;background:#fff;border-radius:10px;padding:8px 12px;font-size:13px;color:var(--muted);box-shadow:0 1px 4px rgba(19,35,63,.22);max-width:calc(100% - 24px);text-align:center}
+.panel{background:#fff;border:1px solid var(--line);border-radius:18px;display:flex;flex-direction:column;height:100%;min-height:0;overflow:hidden}
+.phead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line2)}
+.tabs{display:flex;gap:6px}
+.tabs button{min-height:40px;padding:0 12px;border-radius:9px;border:1px solid var(--line);background:#fff;font-weight:600;font-size:14px}
+.tabs button[aria-selected="true"]{background:var(--navy);border-color:var(--navy);color:#fff}
+.sort{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.sort select{min-height:40px;border:1px solid var(--line);border-radius:8px;background:#fff;padding:0 8px;font-size:14px;color:var(--ink)}
+.list{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+.card{flex:none;border:1px solid var(--line);border-radius:14px;background:#fff}
+.card.open{border-color:var(--navy);box-shadow:0 0 0 1px var(--navy)}
+.chead{width:100%;display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:0;background:none;text-align:left}
+.ini{flex:none;width:40px;height:40px;border-radius:10px;background:#F1E6CF;color:#6B4E16;display:grid;place-items:center;font:700 14px "Space Grotesk",Inter,sans-serif}
+.cname{display:block;font-weight:700;font-size:15px;line-height:1.3}
+.cmeta{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.tag{padding:2px 8px;border-radius:999px;font-size:13px;font-weight:600;background:var(--soft);color:#4A5568;white-space:nowrap}
+.tag.hot{background:var(--accent-bg);color:var(--accent-ink)}
+.tag.blue{background:var(--blue-bg);color:var(--blue-ink)}
+.tag.sand{background:#F1E6CF;color:#6B4E16}
+.tag.dark{background:var(--navy);color:#fff}
+.cbody{padding:0 14px 14px;display:flex;flex-direction:column;gap:12px;font-size:14px}
+.rows{display:flex;flex-direction:column;gap:10px;padding-top:12px;border-top:1px solid var(--line2)}
+.row{display:flex;gap:10px;align-items:flex-start}
+.row svg{flex:none;color:var(--muted);margin-top:2px}
+.row small{display:block;font-size:13px;color:var(--muted)}
+.row .v{font-weight:500;overflow-wrap:anywhere}
+.row .v.none{color:var(--muted);font-weight:400}
+.card a:not(.btn){color:var(--blue-ink);font-weight:600}
+.box{padding:10px 12px;border-radius:10px;background:var(--soft)}
+.box b{display:block;font-size:13px;margin-bottom:4px}
+.box p{margin:0;line-height:1.5}
+.why{margin:0;padding-left:18px;line-height:1.5}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.note{font-size:13px;color:var(--muted);margin:0;line-height:1.45}
+.empty{margin:auto;text-align:center;color:var(--muted);padding:24px;max-width:34ch}
+.saved-tools{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--line2)}
+.saved-tools label{font-size:13px;font-weight:600}
+.saved-tools select,.saved-tools textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:15px;background:#fff}
+.saved-tools select{min-height:44px}
+.saved-tools textarea{min-height:72px;resize:vertical}
+.modal{position:fixed;inset:0;z-index:3000;background:rgba(13,22,40,.55);display:grid;place-items:center;padding:16px}
+.modal[hidden]{display:none}
+.mcard{background:#fff;border-radius:18px;max-width:540px;width:100%;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.mcard h2{margin:0 0 10px;font:700 22px/1.2 "Space Grotesk",Inter,sans-serif}
+.mcard p{margin:0 0 10px;line-height:1.55}
+.mact{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;margin-top:16px}
+.mcard{max-height:calc(100vh - 32px);overflow:auto}
+.form{display:flex;flex-direction:column;gap:12px;margin-top:8px}
+.fld{display:flex;flex-direction:column;gap:6px}
+.fld label{font-size:13px;font-weight:600}
+.fld label span{font-weight:500;color:var(--muted)}
+.fld input{min-height:46px;border:1px solid var(--line);border-radius:10px;padding:0 12px;font-size:16px;background:#fff}
+.mprev{margin-top:14px}
+.mprev p{font-size:14px;color:var(--muted)}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:12px;background:var(--navy2);border:1px solid #34507A}
+.vbtn{min-height:44px;border:0;border-radius:9px;background:transparent;color:#C9D2E0;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}
+.vbtn:hover{color:#fff}
+.vbtn[aria-current="page"]{background:var(--sand);color:var(--navy)}
+.vcount{min-width:22px;padding:0 6px;border-radius:999px;background:rgba(233,220,195,.16);font-size:12px;line-height:20px;text-align:center}
+.vbtn[aria-current="page"] .vcount{background:var(--navy);color:#fff}
+.sidegroup{display:flex;flex-direction:column;gap:18px}
+.slist{display:flex;flex-direction:column;gap:4px}
+.sbtn{min-height:44px;display:flex;align-items:center;gap:10px;padding:0 12px;border-radius:10px;border:1px solid transparent;background:transparent;color:var(--sand);font-weight:600;font-size:14px;text-align:left;cursor:pointer}
+.sbtn:hover{background:rgba(255,255,255,.05)}
+.sbtn[aria-pressed="true"]{background:var(--navy2);border-color:#34507A}
+.sbtn i{width:10px;height:10px;border-radius:50%;flex:none}
+.sbtn span{flex:1}
+.sbtn b{font-weight:600;font-size:13px;color:#A9B4C7}
+.sselect{min-height:46px;border-radius:10px;background:var(--navy2);border:1px solid #34507A;color:#fff;padding:0 10px;font-size:15px}
+.sselect option{color:var(--ink);background:#fff}
+.sidenote{margin:0;font-size:13px;line-height:1.5;color:#A9B4C7}
+.viewbox{display:flex;flex-direction:column;gap:16px}
+.stat b.won{color:#2F7D4F}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;align-items:start}
+.scard{background:#fff;border:1px solid var(--line);border-top:4px solid var(--st,#8C97A8);border-radius:16px;padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px;font-size:14px}
+.shead{display:flex;gap:12px;align-items:flex-start}
+.shead .tags{margin-top:6px}
+.sstat{display:flex;align-items:center;gap:10px}
+.sstat label{font-size:13px;font-weight:600;color:var(--muted)}
+.sstat i{width:10px;height:10px;border-radius:50%;flex:none;background:var(--st,#8C97A8)}
+.sstat select{flex:1;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:#fff;font-weight:600;font-size:15px}
+.scard .rows{padding-top:0;border-top:0}
+.scard a:not(.btn){color:var(--blue-ink);font-weight:600}
+.snotes{display:flex;flex-direction:column;gap:6px}
+.snotes label{font-size:13px;font-weight:600;color:var(--muted)}
+.snotes textarea{width:100%;min-height:64px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;font-size:15px;resize:vertical;background:#fff}
+.btn.warn{background:var(--accent-bg);color:var(--accent-ink);border:1px solid #F0C9AE}
+.sempty{grid-column:1/-1;background:#fff;border:1px dashed #D9CFBC;border-radius:16px;padding:36px 24px;text-align:center;color:var(--muted);display:flex;flex-direction:column;align-items:center;gap:10px}
+.sempty b{color:var(--ink);font-size:16px}
+.sempty p{margin:0;max-width:44ch;line-height:1.5}
+.steps{margin:0 0 12px;padding-left:20px;line-height:1.6}
+.steps li+li{margin-top:6px}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;display:inline-block;animation:sp .8s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}.switch input::after{transition:none}}
+@media (max-width:1180px){.work{grid-template-columns:1fr;height:auto;min-height:0}.mapbox{height:460px}.panel{height:640px}}
+@media (max-width:900px){.app{grid-template-columns:1fr}.side{padding:16px}.credit{margin-top:0}.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.main{padding:14px}}
+@media (max-width:600px){.sgrid{grid-template-columns:1fr}.mapbox{height:380px}h1{font-size:24px}.stat b{font-size:22px}.panel{height:560px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side" aria-label="Busca">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6.5-6.5"/></svg></span>
+      <div><div class="bname">Leads</div><div class="bsub">by Oasis IA</div></div>
+    </div>
+
+    <nav class="views" aria-label="Telas do Leads">
+      <button id="goRadar" class="vbtn" type="button" aria-current="page"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6.5-6.5"/></svg>Radar</button>
+      <button id="goSaved" class="vbtn" type="button" aria-current="false"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>Salvos <span id="nSavedNav" class="vcount">0</span></button>
+    </nav>
+
+    <div id="radarSide" class="sidegroup">
+
+    <form id="geo" class="field" autocomplete="off">
+      <label for="q">Região</label>
+      <div class="inputrow">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="text" placeholder="Bairro, cidade ou endereço" enterkeyhint="search">
+        <button type="submit" class="go">Ir</button>
+      </div>
+      <ul id="sug" class="sug" hidden></ul>
+    </form>
+
+    <fieldset class="field">
+      <legend>Tamanho da área</legend>
+      <div id="radii" class="pills"></div>
+    </fieldset>
+
+    <fieldset class="field">
+      <legend>Tipo de negócio</legend>
+      <div id="cats" class="chips"></div>
+    </fieldset>
+
+    <div class="field">
+      <label class="switch"><input type="checkbox" id="socialCounts" checked><span>Contar quem só tem rede social (Instagram, Facebook, link na bio) como “sem site”</span></label>
+      <label class="switch"><input type="checkbox" id="hideChains" checked><span>Esconder redes e franquias</span></label>
+    </div>
+
+    <button id="buscar" class="cta" type="button">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12l6.5-6.5"/></svg>
+      Buscar leads nesta área
+    </button>
+    </div>
+
+    <div id="savedSide" class="sidegroup" hidden>
+      <div class="field">
+        <label for="sq">Procurar nos salvos</label>
+        <div class="inputrow">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input id="sq" type="search" placeholder="Nome, tipo ou cidade" autocomplete="off">
+        </div>
+      </div>
+      <fieldset class="field">
+        <legend>Status</legend>
+        <div id="sfilter" class="slist"></div>
+      </fieldset>
+      <div class="field">
+        <label for="ssort">Ordenar</label>
+        <select id="ssort" class="sselect">
+          <option value="recent">Salvos mais recentes</option>
+          <option value="prio">Prioridade</option>
+          <option value="name">Nome</option>
+          <option value="status">Status</option>
+        </select>
+      </div>
+      <p id="snote" class="sidenote"></p>
+    </div>
+
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <p class="credit">Mapa e dados © colaboradores do OpenStreetMap</p>
+  </aside>
+
+  <main class="main">
+    <div id="banner" class="banner" hidden></div>
+    <header class="top">
+      <div>
+        <h1 id="title">Radar de clientes</h1>
+        <p id="sub" class="sub">Escolha a região, arraste o mapa e clique em buscar.</p>
+      </div>
+      <div class="actions">
+        <button id="installApp" class="btn sand" type="button" hidden><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>Instalar app</button>
+        <button id="perfilBtn" class="btn ghost" type="button"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.7 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>Minha mensagem</button>
+        <button id="openFolder" class="btn ghost" type="button">Abrir pasta</button>
+        <button id="export" class="btn dark" type="button">Exportar planilha</button>
+      </div>
+    </header>
+
+    <div id="radarView" class="viewbox">
+    <div class="stats">
+      <div class="stat"><span>Empresas na área</span><b id="stTotal">–</b></div>
+      <div class="stat"><span>Sem site (leads)</span><b id="stLeads" class="hot">–</b></div>
+      <div class="stat"><span>Só rede social</span><b id="stSocial">–</b></div>
+      <div class="stat"><span>Leads com telefone</span><b id="stPhone">–</b></div>
+    </div>
+
+    <div class="work">
+      <section class="mapbox" aria-label="Mapa da área de busca">
+        <div id="map"></div>
+        <div id="nomap" class="nomap" hidden></div>
+        <div class="cross" aria-hidden="true"></div>
+        <div class="maptip" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/></svg>
+          Arraste o mapa: a busca é feita em volta do ponto central
+        </div>
+        <div class="legend">
+          <span><i style="background:#C2541B"></i>Sem site (lead)</span>
+          <span><i style="background:#8C97A8"></i>Já tem site</span>
+          <span><i style="background:#fff;border:2px dashed #13233F"></i>Área da busca</span>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Lista de leads">
+        <div class="phead">
+          <div class="tabs" role="tablist">
+            <button id="tabLeads" role="tab" aria-selected="true" type="button">Leads <span id="nLeads">0</span></button>
+            <button id="tabSaved" role="tab" aria-selected="false" type="button">Salvos <span id="nSaved">0</span></button>
+          </div>
+          <label class="sort">Ordenar
+            <select id="sort">
+              <option value="prio">Prioridade</option>
+              <option value="dist">Mais perto</option>
+              <option value="name">Nome</option>
+            </select>
+          </label>
+        </div>
+        <div id="list" class="list"></div>
+      </section>
+    </div>
+    </div>
+
+    <div id="savedView" class="viewbox" hidden>
+      <div class="stats">
+        <div class="stat"><span>Leads salvos</span><b id="svTotal">0</b></div>
+        <div class="stat"><span>Para chamar</span><b id="svNovo" class="hot">0</b></div>
+        <div class="stat"><span>Em conversa</span><b id="svConversa">0</b></div>
+        <div class="stat"><span>Fechados</span><b id="svFechado" class="won">0</b></div>
+      </div>
+      <div id="savedList" class="sgrid"></div>
+    </div>
+  </main>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="mcard" role="dialog" aria-modal="true" aria-labelledby="mtitle">
+    <h2 id="mtitle"></h2>
+    <div id="mbody"></div>
+    <div id="mact" class="mact"></div>
+  </div>
+</div>
+
+<script src="leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
