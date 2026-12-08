@@ -1045,15 +1045,23 @@ async function geocode(q) {
       if (j && j.city) q = [j.street, j.neighborhood, j.city, j.state].filter(Boolean).join(', ');
     } catch (e) { /* segue para a busca normal */ }
   }
-  const box = [c.lng - 3, c.lat + 3, c.lng + 3, c.lat - 3].map((v) => v.toFixed(3)).join(',');
   const tries = [
-    async () => fromNominatim(await nominatim('search?format=jsonv2&addressdetails=1&limit=6&accept-language=pt-BR&countrycodes=br&viewbox=' + box + '&q=' + encodeURIComponent(q), 12)),
+    async () => fromNominatim(await nominatim('search?format=jsonv2&addressdetails=1&limit=8&accept-language=pt-BR&countrycodes=br&q=' + encodeURIComponent(q), 12)),
     async () => fromPhoton(await NET.getJSON('https://photon.komoot.io/api/?q=' + encodeURIComponent(q) + '&limit=6&lat=' + c.lat.toFixed(4) + '&lon=' + c.lng.toFixed(4), { timeout: 8 })),
     async () => fromOpenMeteo(await NET.getJSON('https://geocoding-api.open-meteo.com/v1/search?count=6&language=pt&name=' + encodeURIComponent(q), { timeout: 10 }))
   ];
+  // tira repetidos (ex.: vários trechos da mesma avenida)
+  const dedupe = (list) => {
+    const out = [];
+    for (const x of list) {
+      if (out.some((o) => o.title === x.title && (o.sub === x.sub || Math.abs(o.lat - x.lat) + Math.abs(o.lon - x.lon) < 0.03))) continue;
+      out.push(x);
+    }
+    return out.slice(0, 6);
+  };
   let lastErr = null, answered = false;
   for (const t of tries) {
-    try { const r = await t(); answered = true; if (r.length) return r; }
+    try { const r = dedupe(await t()); answered = true; if (r.length) return r; }
     catch (e) { lastErr = e; }
   }
   if (!answered && lastErr) throw lastErr;
