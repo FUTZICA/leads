@@ -2,7 +2,7 @@
    Guarda os arquivos do próprio app para abrir rápido e funcionar como app instalado.
    Sempre tenta a versão mais nova primeiro (assim todo mundo recebe as atualizações);
    sem internet, usa a cópia guardada. Mapa e buscas vão direto para a internet. */
-const CACHE = 'leads-v2';
+const CACHE = 'leads-v3';
 const ASSETS = [
   './', './index.html', './app.js', './manifest.webmanifest',
   './leaflet.js', './leaflet.css', './maplibre-gl.js', './maplibre-gl.css', './leaflet-maplibre-gl.js',

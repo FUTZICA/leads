@@ -3,11 +3,13 @@
 
 /* ================= Configuração ================= */
 const UA = 'OasisLeads/1.0 (+https://oasiscompany.ia.br)';
+/* Servidores gratuitos do mapa (Overpass). Se um falhar ou demorar, o app tenta o próximo sozinho. */
 const OVERPASS = [
+  'https://overpass.openstreetmap.fr/api/interpreter',
+  'https://maps.vk.com/osm/tools/overpass/api/interpreter',
   'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
-  'https://overpass-api.de/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter'
+  'https://overpass-api.de/api/interpreter'
 ];
 const RADII = [{ m: 500, t: '500 m' }, { m: 1000, t: '1 km' }, { m: 2000, t: '2 km' }, { m: 5000, t: '5 km' }];
 const GROUPS = ['Todos', 'Comida', 'Beleza', 'Saúde', 'Pets', 'Automotivo', 'Lojas', 'Serviços', 'Hospedagem', 'Educação', 'Academias'];
@@ -428,7 +430,51 @@ const WebNet = {
     } finally { clearTimeout(tm); }
   }
 };
-WebNet.overpass = Net.overpass;
+/* Busca de empresas no navegador: começa pelo servidor que respondeu da última vez.
+   Se ele falhar, passa na hora para o próximo; se só estiver lento, abre um segundo em paralelo
+   (no máximo 2 ao mesmo tempo) e fica com a primeira resposta boa. */
+WebNet.overpass = function (q, onTry) {
+  const pref = lsGet('ovpUrl', '');
+  const eps = OVERPASS.slice().sort((a, b) => (a === pref ? -1 : b === pref ? 1 : 0));
+  return new Promise((resolve, reject) => {
+    let next = 0, running = 0, done = false, lastErr = null, hedge = null;
+    const acs = [];
+    const finish = (fn, v) => {
+      if (done) return;
+      done = true; clearInterval(hedge);
+      for (const a of acs) { try { a.abort(); } catch (e) { /* já terminou */ } }
+      fn(v);
+    };
+    const launch = () => {
+      if (done || next >= eps.length) return false;
+      const url = eps[next++]; running++;
+      if (onTry) onTry(next, eps.length);
+      const ac = new AbortController(); acs.push(ac);
+      const tm = setTimeout(() => ac.abort(), 75000);
+      fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' }, body: 'data=' + encodeURIComponent(q), signal: ac.signal })
+        .then(async (r) => {
+          const txt = await r.text();
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          let j;
+          try { j = JSON.parse(txt); } catch (e) { throw new Error('resposta inválida'); }
+          if (!j || !Array.isArray(j.elements)) throw new Error('resposta inválida');
+          if (j.remark && /runtime error|timed out|out of memory/i.test(j.remark)) throw new Error('o servidor não terminou a busca');
+          lsSet('ovpUrl', url);
+          finish(resolve, j);
+        })
+        .catch((e) => {
+          if (done) return;
+          lastErr = e && e.name === 'AbortError' ? new Error('o servidor demorou demais') : e;
+          running--;
+          if (!launch() && running === 0) finish(reject, lastErr || new Error('sem resposta'));
+        })
+        .finally(() => clearTimeout(tm));
+      return true;
+    };
+    launch();
+    hedge = setInterval(() => { if (!done && running < 2) launch(); }, 10000);
+  });
+};
 let NET = Net;
 function loadScript(src) {
   return new Promise((res, rej) => { const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('não carregou ' + src)); document.head.appendChild(el); });
@@ -951,56 +997,131 @@ async function runSearch() {
     setStatus(S.results.length ? 'Pronto: ' + S.results.length + ' negócios na área, ' + leads + ' sem site.' : 'Nenhum negócio cadastrado no mapa nessa área. Tente uma área maior ou outro bairro.');
     S.tab = 'leads';
   } catch (e) {
-    setStatus('A busca não respondeu (' + esc(String(e.message).slice(0, 120)) + '). Os servidores gratuitos às vezes ficam lentos: tente de novo em 1 minuto.', true);
+    setStatus('Os servidores do mapa estão ocupados agora (' + esc(String(e.message).slice(0, 80)) + '). Tente de novo em 1 ou 2 minutos, ou use uma área menor.', true);
   } finally {
     clearInterval(timerId); S.busy = false; $('buscar').disabled = false; renderAll();
   }
 }
 $('buscar').addEventListener('click', runSearch);
 
-/* ================= Procurar região ================= */
+/* ================= Procurar região =================
+   1º Nominatim (OpenStreetMap), 2º Photon, 3º Open-Meteo (só cidades). CEP vai pela BrasilAPI.
+   O Nominatim pede no máximo 1 pedido por segundo: a fila abaixo garante isso. */
+let nomLast = 0;
+async function nominatim(path, timeout) {
+  const wait = Math.max(0, nomLast + 1100 - Date.now());
+  nomLast = Date.now() + wait;
+  if (wait) await sleep(wait);
+  return NET.getJSON('https://nominatim.openstreetmap.org/' + path, { timeout });
+}
+const uniq = (arr, skip) => arr.filter(Boolean).filter((v, k, a) => a.indexOf(v) === k && v !== skip);
+function fromNominatim(arr) {
+  return (Array.isArray(arr) ? arr : []).filter((r) => r.lat && r.lon).map((r) => {
+    const a = r.address || {};
+    const city = a.city || a.town || a.village || a.municipality || '';
+    const title = r.name || [a.road, a.house_number].filter(Boolean).join(', ') || String(r.display_name || '').split(',')[0];
+    return { lat: +r.lat, lon: +r.lon, title, city, sub: uniq([a.suburb || a.neighbourhood || a.quarter || a.city_district, city, a.state], title).join(', ') };
+  });
+}
+function fromPhoton(j) {
+  return ((j && j.features) || []).filter((f) => f.geometry && f.geometry.coordinates).map((f) => {
+    const p = f.properties || {}; const [lon, lat] = f.geometry.coordinates;
+    const title = p.name || [p.street, p.housenumber].filter(Boolean).join(', ');
+    return { lat, lon, title, city: p.city || '', sub: uniq([p.district || p.locality, p.city, p.state, p.country], title).join(', ') };
+  });
+}
+function fromOpenMeteo(j) {
+  return ((j && j.results) || []).map((r) => ({ lat: r.latitude, lon: r.longitude, title: r.name, city: r.name, sub: uniq([r.admin2, r.admin1, r.country], r.name).join(', ') }));
+}
+async function geocode(q) {
+  const c = map.getCenter();
+  const digits = q.replace(/\D/g, '');
+  if (/^\s*\d{5}-?\d{3}\s*$/.test(q)) {
+    try {
+      const j = await NET.getJSON('https://brasilapi.com.br/api/cep/v2/' + digits, { timeout: 10 });
+      const co = j && j.location && j.location.coordinates;
+      const title = j.street || 'CEP ' + digits.slice(0, 5) + '-' + digits.slice(5);
+      if (co && co.latitude && co.longitude) return [{ lat: +co.latitude, lon: +co.longitude, title, city: j.city || '', sub: uniq([j.neighborhood, j.city, j.state], title).join(', ') }];
+      if (j && j.city) q = [j.street, j.neighborhood, j.city, j.state].filter(Boolean).join(', ');
+    } catch (e) { /* segue para a busca normal */ }
+  }
+  const box = [c.lng - 3, c.lat + 3, c.lng + 3, c.lat - 3].map((v) => v.toFixed(3)).join(',');
+  const tries = [
+    async () => fromNominatim(await nominatim('search?format=jsonv2&addressdetails=1&limit=6&accept-language=pt-BR&countrycodes=br&viewbox=' + box + '&q=' + encodeURIComponent(q), 12)),
+    async () => fromPhoton(await NET.getJSON('https://photon.komoot.io/api/?q=' + encodeURIComponent(q) + '&limit=6&lat=' + c.lat.toFixed(4) + '&lon=' + c.lng.toFixed(4), { timeout: 8 })),
+    async () => fromOpenMeteo(await NET.getJSON('https://geocoding-api.open-meteo.com/v1/search?count=6&language=pt&name=' + encodeURIComponent(q), { timeout: 10 }))
+  ];
+  let lastErr = null, answered = false;
+  for (const t of tries) {
+    try { const r = await t(); answered = true; if (r.length) return r; }
+    catch (e) { lastErr = e; }
+  }
+  if (!answered && lastErr) throw lastErr;
+  return [];
+}
+function goPlace(r) {
+  S.label = [r.title, r.city && r.city !== r.title ? r.city : ''].filter(Boolean).join(', ') || 'Região escolhida';
+  S.labelPoint = L.latLng(r.lat, r.lon); lsSet('label', S.label); lsSet('labelPoint', { lat: r.lat, lng: r.lon });
+  $('sug').hidden = true; $('q').value = S.label;
+  map.setView([r.lat, r.lon], zoomForRadius(S.radius));
+  renderSub();
+  setStatus('Região encontrada. Agora clique em “Buscar leads nesta área”.');
+}
 $('geo').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const q = $('q').value.trim(); if (!q) return;
   if (S.mode !== 'live') { showInstallModal(); return; }
   setStatus('<span class="spin" aria-hidden="true"></span>Procurando “' + esc(q) + '”…');
   try {
-    const c = map.getCenter();
-    const j = await NET.getJSON('https://photon.komoot.io/api/?q=' + encodeURIComponent(q) + '&limit=6&lat=' + c.lat.toFixed(4) + '&lon=' + c.lng.toFixed(4), { timeout: 25 });
-    const feats = (j.features || []).filter((f) => f.geometry && f.geometry.coordinates);
-    if (!feats.length) { setStatus('Não encontrei “' + esc(q) + '”. Tente incluir a cidade.', true); $('sug').hidden = true; return; }
-    setStatus('');
-    $('sug').innerHTML = feats.map((f, i) => {
-      const p = f.properties || {};
-      const title = p.name || [p.street, p.housenumber].filter(Boolean).join(', ') || q;
-      const sub = [p.district || p.locality, p.city, p.state, p.country].filter(Boolean).filter((v, k, a) => a.indexOf(v) === k && v !== title).join(', ');
-      return '<li><button type="button" data-i="' + i + '">' + esc(title) + '<small>' + esc(sub) + '</small></button></li>';
-    }).join('');
+    const res = await geocode(q);
+    if (!res.length) { setStatus('Não encontrei “' + esc(q) + '”. Tente o bairro com a cidade (ex.: Centro, Cuiabá) ou um CEP.', true); $('sug').hidden = true; return; }
+    if (res.length === 1) { goPlace(res[0]); return; }
+    setStatus('Escolha uma das opções abaixo do campo.');
+    $('sug').innerHTML = res.map((r, i) => '<li><button type="button" data-i="' + i + '">' + esc(r.title || q) + '<small>' + esc(r.sub) + '</small></button></li>').join('');
     $('sug').hidden = false;
-    $('sug').onclick = (e2) => {
-      const b = e2.target.closest('[data-i]'); if (!b) return;
-      const f = feats[Number(b.dataset.i)]; const p = f.properties || {};
-      const [lon, lat] = f.geometry.coordinates;
-      const title = p.name || [p.street, p.housenumber].filter(Boolean).join(', ') || q;
-      S.label = [title, p.city && p.city !== title ? p.city : ''].filter(Boolean).join(', ');
-      S.labelPoint = L.latLng(lat, lon); lsSet('label', S.label); lsSet('labelPoint', { lat, lng: lon });
-      $('sug').hidden = true; $('q').value = S.label;
-      map.setView([lat, lon], zoomForRadius(S.radius));
-      renderSub();
-    };
-  } catch (e) { setStatus('Não consegui procurar a região agora (' + esc(String(e.message).slice(0, 100)) + ').', true); }
+    $('sug').onclick = (e2) => { const b = e2.target.closest('[data-i]'); if (b) goPlace(res[Number(b.dataset.i)]); };
+  } catch (e) {
+    setStatus('Não consegui procurar a região agora (' + esc(String(e.message).slice(0, 80)) + '). Tente de novo, use sua localização ou arraste o mapa até o lugar.', true);
+  }
 });
 document.addEventListener('click', (e) => { if (!e.target.closest('#geo')) $('sug').hidden = true; });
 
+$('locate').addEventListener('click', () => {
+  if (S.mode !== 'live') { showInstallModal(); return; }
+  if (!navigator.geolocation) { setStatus('Este navegador não informa a localização. Digite o bairro ou arraste o mapa.', true); return; }
+  setStatus('<span class="spin" aria-hidden="true"></span>Pegando sua localização…');
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    const lat = pos.coords.latitude, lon = pos.coords.longitude;
+    let title = 'Minha localização';
+    try {
+      const j = await nominatim('reverse?format=jsonv2&zoom=14&addressdetails=1&accept-language=pt-BR&lat=' + lat.toFixed(5) + '&lon=' + lon.toFixed(5), 8);
+      const a = (j && j.address) || {};
+      const name = uniq([a.suburb || a.neighbourhood || a.quarter, a.city || a.town || a.village || a.municipality]).join(', ');
+      if (name) title = name;
+    } catch (e) { /* fica "Minha localização" */ }
+    goPlace({ lat, lon, title, city: '' });
+  }, (err) => {
+    setStatus(err && err.code === 1 ? 'A localização não foi liberada. Digite o bairro ou arraste o mapa.' : 'Não consegui pegar sua localização agora. Digite o bairro ou arraste o mapa.', true);
+  }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 300000 });
+});
+
 async function reverseFor(l) {
   l.addrGuess = '…';
+  let p = null;
   try {
-    const j = await NET.getJSON('https://photon.komoot.io/reverse?lon=' + l.lon.toFixed(6) + '&lat=' + l.lat.toFixed(6) + '&limit=1', { timeout: 20 });
-    const p = (j.features && j.features[0] && j.features[0].properties) || {};
-    const st = p.street || (p.type === 'street' ? p.name : '');
-    l.addrGuess = st ? st + (p.housenumber ? ', ' + p.housenumber : '') + (p.district ? ' · ' + p.district : '') : '';
-    if (!l.city && p.city) l.city = p.city;
-  } catch (e) { l.addrGuess = ''; }
+    const j = await nominatim('reverse?format=jsonv2&zoom=18&addressdetails=1&accept-language=pt-BR&lat=' + l.lat.toFixed(6) + '&lon=' + l.lon.toFixed(6), 8);
+    const a = (j && j.address) || {};
+    if (a.road || a.city || a.town) p = { street: a.road, housenumber: a.house_number, district: a.suburb || a.neighbourhood || a.quarter, city: a.city || a.town || a.village || a.municipality };
+  } catch (e) { /* tenta o reserva */ }
+  if (!p) {
+    try {
+      const j = await NET.getJSON('https://photon.komoot.io/reverse?lon=' + l.lon.toFixed(6) + '&lat=' + l.lat.toFixed(6) + '&limit=1', { timeout: 6 });
+      const q = (j.features && j.features[0] && j.features[0].properties) || {};
+      p = { street: q.street || (q.type === 'street' ? q.name : ''), housenumber: q.housenumber, district: q.district, city: q.city };
+    } catch (e) { p = null; }
+  }
+  l.addrGuess = p && p.street ? p.street + (p.housenumber ? ', ' + p.housenumber : '') + (p.district ? ' · ' + p.district : '') : '';
+  if (p && !l.city && p.city) l.city = p.city;
   if (S.sel === l.id) renderList();
 }
 
