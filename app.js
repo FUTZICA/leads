@@ -88,7 +88,8 @@ const ICON = {
   mail: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
   social: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/></svg>',
   clock: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-  star: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>'
+  star: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+  video: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 9.5v5l4-2.5z"/></svg>'
 };
 
 /* Dados de exemplo: negócios reais do OpenStreetMap perto da Vila Mariana (São Paulo), usados só na prévia */
@@ -260,6 +261,22 @@ function toLead(e, center) {
   const cuisine = t.cuisine ? String(t.cuisine).split(';').map((c) => CUISINE[c.trim()] || c.trim().replace(/_/g, ' ')).filter(Boolean).slice(0, 3).join(', ') : '';
   const hours = fmtHours(t.opening_hours);
   const group = groupOf(cat.k, cat.v);
+  const bairro = t['addr:suburb'] || t['addr:neighbourhood'] || t['addr:district'] || '';
+  // mais informações que o mapa às vezes tem
+  const yes = (k) => t[k] === 'yes' || t[k] === 'only';
+  const extras = [];
+  if (yes('delivery')) extras.push('Entrega');
+  if (yes('takeaway')) extras.push('Para viagem');
+  if (yes('drive_through')) extras.push('Drive-thru');
+  if (yes('reservation') || t.reservation === 'required' || t.reservation === 'recommended') extras.push('Aceita reserva');
+  if (yes('outdoor_seating')) extras.push('Mesas ao ar livre');
+  if (t.internet_access === 'wlan' || t.internet_access === 'yes') extras.push('Wi-Fi');
+  if (yes('air_conditioning')) extras.push('Ar-condicionado');
+  if (yes('wheelchair')) extras.push('Acessível');
+  if (yes('payment:pix')) extras.push('Aceita Pix');
+  if (['payment:credit_cards', 'payment:debit_cards', 'payment:cards', 'payment:visa', 'payment:mastercard'].some(yes)) extras.push('Aceita cartão');
+  if (yes('diet:vegetarian')) extras.push('Opções vegetarianas');
+  if (yes('diet:vegan')) extras.push('Opções veganas');
   const dist = center ? distM(center.lat, center.lng, lat, lon) : 0;
 
   const sobreParts = [cat.label + (cuisine ? ' · comida ' + cuisine : '') + '.'];
@@ -280,7 +297,7 @@ function toLead(e, center) {
   return {
     id: e.type + '/' + e.id, name, ini: initials(name), cat: cat.label, group, kind, social, site: realSite, siteSocial: siteIsSocial ? site : '',
     phones, email, ig, fb, addr, city, hours, sobre: sobreParts.join(' '), reasons, score, prio, lat, lon, dist, distTxt: fmtDist(dist),
-    ntags: Object.keys(t).length
+    ntags: Object.keys(t).length, ck: cat.k, cv: cat.v, bairro, cuisine, extras
   };
 }
 function processElements(els, center) {
@@ -311,19 +328,54 @@ function buildQuery(lat, lon, r) {
 }
 /* Quem manda a mensagem: cada pessoa coloca o próprio nome e empresa (fica salvo só neste navegador). */
 function perfil() { const p = lsGet('perfil', null); return p && typeof p === 'object' ? p : null; }
-function apresentacao(p) {
+function quemSou(p) {
   const nome = p ? String(p.nome || '').trim() : '';
   const emp = p ? String(p.empresa || '').trim() : 'Oasis IA';
-  const oferta = 'sites modernos que mostram o trabalho de vocês e recebem pedidos e agendamentos pelo WhatsApp.';
-  if (nome && emp) return 'Meu nome é ' + nome + ', sou da ' + emp + ': criamos ' + oferta;
-  if (emp) return 'Eu sou da ' + emp + ': criamos ' + oferta;
-  if (nome) return 'Meu nome é ' + nome + ' e eu crio ' + oferta;
-  return 'Eu crio ' + oferta;
+  if (nome && emp) return 'Meu nome é ' + nome + ', sou da ' + emp + '.';
+  if (emp) return 'Eu sou da ' + emp + '.';
+  if (nome) return 'Meu nome é ' + nome + '.';
+  return '';
 }
-function msgFor(l, p) {
+/* Mensagens prontas: 3 estilos, com o assunto certo para cada ramo */
+const MSG_RAMO = {
+  'Comida': { com: 'cardápio, fotos dos pratos e pedido direto pelo WhatsApp', pergunta: 'hoje a maioria dos pedidos de vocês chega pelo WhatsApp ou por aplicativo?' },
+  'Beleza': { com: 'os serviços, fotos dos trabalhos e agendamento pelo WhatsApp', pergunta: 'hoje os clientes agendam mais pelo WhatsApp ou pelo Instagram?' },
+  'Saúde': { com: 'as especialidades, informações de atendimento e agendamento pelo WhatsApp', pergunta: 'quando alguém procura no Google por atendimento aqui perto, encontra vocês?' },
+  'Pets': { com: 'os serviços, banho e tosa e agendamento pelo WhatsApp', pergunta: 'vocês já recebem agendamento de banho e tosa pela internet?' },
+  'Automotivo': { com: 'os serviços e pedido de orçamento direto pelo WhatsApp', pergunta: 'quando alguém procura no Google um serviço como o de vocês aqui perto, vocês aparecem?' },
+  'Lojas': { com: 'vitrine dos produtos e compra pelo WhatsApp', pergunta: 'vocês já vendem pela internet ou só na loja?' },
+  'Serviços': { com: 'os serviços bem explicados e pedido de orçamento pelo WhatsApp', pergunta: 'hoje os clientes chegam até vocês mais por indicação ou pelo Google?' },
+  'Hospedagem': { com: 'fotos dos quartos e reserva direta pelo WhatsApp, sem pagar comissão', pergunta: 'hoje a maior parte das reservas vem de aplicativo ou direto com vocês?' },
+  'Educação': { com: 'os cursos, as turmas e matrícula pelo WhatsApp', pergunta: 'hoje os alunos novos chegam mais por indicação ou pela internet?' },
+  'Academias': { com: 'planos, horários e aula experimental pelo WhatsApp', pergunta: 'vocês já recebem alunos novos pela internet?' }
+};
+const MSG_STYLES = [['direta', 'Direta'], ['video', 'Com prévia em vídeo'], ['pergunta', 'Com pergunta']];
+function msgFor(l, p, style) {
+  if (p === undefined) p = perfil();
+  style = style || lsGet('msgStyle', 'direta');
+  const r = MSG_RAMO[l.group] || MSG_RAMO['Serviços'];
+  const eu = quemSou(p); const eu2 = eu ? eu + ' ' : '';
   const gancho = l.social ? 'vi que vocês usam as redes sociais como página principal' : 'vi que vocês ainda não têm um site próprio';
-  return 'Olá! Tudo bem? Estava pesquisando negócios da região, encontrei ' + l.name + ' e ' + gancho +
-    '. ' + apresentacao(p === undefined ? perfil() : p) + ' Posso mandar uma prévia grátis de como ficaria o site de vocês?';
+  if (style === 'video') return 'Olá! Tudo bem? ' + eu2 + 'Encontrei ' + l.name + ', ' + gancho + ' e fiz uma prévia de como poderia ficar o site de vocês, com ' + r.com + '. Posso te mandar o vídeo? É rapidinho e sem compromisso.';
+  if (style === 'pergunta') return 'Olá! Tudo bem? ' + eu2 + 'Uma pergunta rápida: ' + r.pergunta + ' Pergunto porque a gente faz sites para negócios como o de vocês, com ' + r.com + '.';
+  return 'Olá! Tudo bem? Estava pesquisando negócios da região, encontrei ' + l.name + ' e ' + gancho + '. ' + eu2 +
+    'A gente faz sites para negócios como o de vocês, com ' + r.com + '. Posso mandar uma prévia grátis de como ficaria o de vocês?';
+}
+
+/* Gerador de prévia em vídeo (arquivo separado, carregado só quando alguém usa) */
+let previaLoading = null;
+function loadPrevia() {
+  if (window.LeadsPrevia) return Promise.resolve();
+  if (!previaLoading) previaLoading = loadScript('previa.js').catch((e) => { previaLoading = null; throw e; });
+  return previaLoading;
+}
+async function openPrevia(l) {
+  try {
+    await loadPrevia();
+    const p = perfil();
+    const by = p ? (String(p.empresa || '').trim() || String(p.nome || '').trim() || 'Leads') : 'Oasis IA';
+    window.LeadsPrevia.open(l, { by, nome: p ? String(p.nome || '').trim() : '', msgVideo: msgFor(l, p, 'video') });
+  } catch (e) { setStatus('Não consegui abrir o gerador de prévia (' + esc(e.message) + ').', true); }
 }
 
 /* ================= Acesso à internet e aos arquivos (app instalado) ================= */
@@ -652,6 +704,7 @@ function bodyHTML(l, saved) {
   rows.push(row(ICON.social, 'Instagram / Facebook', soc.length ? soc.join(' · ') : 'Não encontrado', !soc.length));
   if (l.site) rows.push(row(ICON.social, 'Site', '<a href="' + esc(/^https?:/i.test(l.site) ? l.site : 'https://' + l.site) + '" target="_blank" rel="noopener noreferrer">' + esc(l.site.replace(/^https?:\/\//i, '').replace(/\/$/, '')) + '</a>', false));
   if (l.hours) rows.push(row(ICON.clock, 'Horário', esc(l.hours), false));
+  if (l.extras && l.extras.length) rows.push(row(ICON.star, 'Mais informações', l.extras.map(esc).join(' · '), false));
   const wa = l.phones.find((p) => p.wa);
   const msg = msgFor(l);
   const gq = 'https://www.google.com/search?q=' + encodeURIComponent('"' + l.name + '" ' + (l.city || (S.mode === 'demo' ? 'São Paulo' : S.label || '')));
@@ -659,10 +712,14 @@ function bodyHTML(l, saved) {
   let h = '<div class="cbody"><div class="rows">' + rows.join('') + '</div>' +
     '<div class="box"><b>Sobre o negócio</b><p>' + esc(l.sobre) + '</p></div>';
   if (l.kind === 'lead' && l.reasons.length) h += '<div><b style="font-size:13px">Por que é um bom lead</b><ul class="why">' + l.reasons.map((r) => '<li>' + esc(r) + '</li>').join('') + '</ul></div>';
-  if (l.kind === 'lead') h += '<div class="box"><b>Mensagem pronta</b><p>' + esc(msg) + '</p><div class="btns" style="margin-top:8px"><button type="button" class="btn ghost" data-act="copy">Copiar mensagem</button><button type="button" class="btn ghost" data-act="perfil">Mudar minha apresentação</button></div></div>';
+  const style = lsGet('msgStyle', 'direta');
+  if (l.kind === 'lead') h += '<div class="box"><b>Mensagem pronta</b>' +
+    '<div class="mstyles" role="group" aria-label="Estilo da mensagem">' + MSG_STYLES.map(([k, t]) => '<button type="button" class="mstyle" data-act="mstyle" data-style="' + k + '" aria-pressed="' + (style === k) + '">' + t + '</button>').join('') + '</div>' +
+    '<p>' + esc(msg) + '</p><div class="btns" style="margin-top:8px"><button type="button" class="btn ghost" data-act="copy">Copiar mensagem</button><button type="button" class="btn ghost" data-act="perfil">Mudar minha apresentação</button></div></div>';
   h += '<div class="btns">' +
     (wa ? linkBtn('https://wa.me/' + wa.intl + '?text=' + encodeURIComponent(msg), 'Chamar no WhatsApp', 'dark') : '') +
-    linkBtn(gq, 'Pesquisar no Google', wa ? 'sand' : 'dark') +
+    (l.kind === 'lead' ? '<button type="button" class="btn ' + (wa ? 'sand' : 'dark') + '" data-act="previa">' + ICON.video + 'Criar prévia em vídeo</button>' : '') +
+    linkBtn(gq, 'Pesquisar no Google', l.kind === 'lead' ? 'ghost' : 'dark') +
     linkBtn(gm, 'Ver no Google Maps', 'ghost') +
     '<button type="button" class="btn ' + (saved ? 'ghost' : 'light') + '" data-act="save">' + ICON.star + (saved ? 'Remover dos salvos' : 'Salvar lead') + '</button></div>';
   h += '<p class="note">O mapa aberto não conhece todos os sites e telefones. Antes de chamar, confira no Google.</p>';
@@ -729,6 +786,8 @@ $('list').addEventListener('click', async (ev) => {
   if (act === 'toggle') selectLead(id, false);
   else if (act === 'save') toggleSave(l);
   else if (act === 'perfil') showPerfilModal(false);
+  else if (act === 'previa') openPrevia(l);
+  else if (act === 'mstyle') { lsSet('msgStyle', b.dataset.style); renderList(); }
   else if (act === 'copy') {
     try { await navigator.clipboard.writeText(msgFor(l)); b.textContent = 'Copiada'; }
     catch (e) { b.textContent = 'Não deu para copiar: selecione o texto acima'; }
@@ -905,6 +964,7 @@ function savedCardHTML(s) {
     '<div class="snotes"><label for="sn-' + id + '">Anotações</label><textarea id="sn-' + id + '" data-act="snotes" placeholder="Ex.: falei com o dono, retornar sexta">' + esc(s.notes || '') + '</textarea></div>' +
     '<div class="btns">' +
     (wa ? linkBtn('https://wa.me/' + wa.intl + '?text=' + encodeURIComponent(msgFor(s)), 'Chamar no WhatsApp', 'dark') : linkBtn(gq, 'Pesquisar no Google', 'dark')) +
+    '<button type="button" class="btn sand" data-act="sprevia">' + ICON.video + 'Criar prévia em vídeo</button>' +
     '<button type="button" class="btn ghost" data-act="scopy">Copiar mensagem</button>' +
     (Number.isFinite(s.lat) && Number.isFinite(s.lon) ? '<button type="button" class="btn ghost" data-act="smap">Ver no mapa</button>' : '') +
     '<button type="button" class="btn ghost" data-act="sremove">Remover</button>' +
@@ -946,6 +1006,7 @@ $('savedList').addEventListener('click', async (ev) => {
     try { await navigator.clipboard.writeText(msgFor(s)); b.textContent = 'Copiada'; }
     catch (e) { b.textContent = 'Não deu para copiar'; }
   } else if (act === 'smap') showOnMap(s);
+  else if (act === 'sprevia') openPrevia(s);
   else if (act === 'sremove') {
     if (b.dataset.armed !== '1') {
       b.dataset.armed = '1'; b.textContent = 'Clique de novo para remover'; b.classList.add('warn');
@@ -1129,6 +1190,7 @@ async function reverseFor(l) {
     } catch (e) { p = null; }
   }
   l.addrGuess = p && p.street ? p.street + (p.housenumber ? ', ' + p.housenumber : '') + (p.district ? ' · ' + p.district : '') : '';
+  if (p && !l.bairro && p.district) l.bairro = p.district;
   if (p && !l.city && p.city) l.city = p.city;
   if (S.sel === l.id) renderList();
 }
@@ -1155,7 +1217,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && modalDis
 /* ================= Minha mensagem (nome e empresa de quem usa) ================= */
 function showPerfilModal(first) {
   const p = perfil() || { nome: '', empresa: first ? '' : 'Oasis IA' };
-  const sample = { name: 'Padaria Exemplo', social: false };
+  const sample = { name: 'Padaria Exemplo', social: false, group: 'Comida' };
   const body = '<p>' + (first ? 'Antes de começar: como você quer se apresentar? ' : '') +
     'Isso entra na mensagem pronta que o Leads escreve para cada empresa.' + (first ? ' Dá para mudar depois em <b>Minha mensagem</b>.' : '') + '</p>' +
     '<div class="form">' +
